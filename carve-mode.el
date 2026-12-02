@@ -379,11 +379,28 @@ Column 0 only, and a marker holding an id defines nothing.")
       (one-or-more " ") (group "}}"))
   "A snippet use `{{ $name }}': space pads only and no option.")
 
+;; Name of an inline extension or a leaf extension line (C2-I-094).
+(defconst carve--extension-name-re
+  (rx (or (seq (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-")) (in "a-zA-Z0-9"))
+          (in "a-zA-Z"))))
+
+(defconst carve--leaf-extension-body-re
+  (rx (group "::" (regexp carve--extension-name-re) "[")
+      (group (zero-or-more
+              (or (not (in "[]\\\n"))
+                  (seq "\\" not-newline)
+                  (seq "[" (zero-or-more (or (not (in "[]\\\n")) (seq "\\" not-newline))) "]"))))
+      (group "]")
+      (group (zero-or-more "{" (zero-or-more (not (in "{}\n"))) "}"))
+      (zero-or-more (in " \t")) line-end)
+  "A leaf extension line after its indent and container prefixes.")
+
 (defconst carve--block-line-re
   (rx (or (seq (or (** 1 6 ?=) (** 1 6 ?#)) (one-or-more " ") (not (in " \t\n")))
           (regexp carve--snippet-definition-re)
           (seq (zero-or-more (in " \t"))
                (or (seq (regexp carve--snippet-use-re) (zero-or-more (in " \t")) line-end)
+                   (regexp carve--leaf-extension-body-re)
                    (seq ">" (or " " line-end))
                    (>= 3 ?`)
                    (>= 3 ?:)
@@ -470,7 +487,7 @@ line asks whether it is a lazy line of the text above."
                 (pcase (carve--line-kind)
                   ((or 'blank 'block) nil)
                   ('opener (cond ((memq state '(para list term)) state)
-                                 ((looking-at "[ \t]*::") 'term)))
+                                 ((looking-at "[ \t]*:: ") 'term)))
                   ('comment state)
                   ('marker (cond ((eq state 'para) 'para)
                                  ((looking-at carve--marker-term-re) 'term)
@@ -506,6 +523,27 @@ to `carve--paragraph-state'."
       (let ((data (match-data)))
         (unless (save-excursion (carve--paragraph-state outside))
           (setq found t))
+        (set-match-data data)))
+    found))
+
+(defconst carve--leaf-extension-re
+  (rx line-start (opt (regexp carve--quote-prefix-re)) (zero-or-more (in " \t"))
+      (regexp carve--leaf-extension-body-re))
+  "A leaf extension line `::name[label]{attrs}' (C2-B-238).")
+
+(defun carve--fontify-inline-extension (re limit)
+  "Search for RE before LIMIT where an inline extension opens.
+The colon must not stand right behind another colon unless that one is
+escaped (C2-I-129)."
+  (let (found)
+    (while (and (not found) (re-search-forward re limit t))
+      (let ((data (match-data)))
+        (save-excursion
+          (goto-char (match-beginning 0))
+          (unless (and (eq (char-before) ?:)
+                       (progn (backward-char)
+                              (zerop (% (skip-chars-backward "\\\\") 2))))
+            (setq found t)))
         (set-match-data data)))
     found))
 
@@ -1831,12 +1869,17 @@ Without one the line is paragraph text, inside a quote or out of it."
      (2 'carve-admonition-face))
 
     ;; Fenced divs and admonitions: ::: type "Title" [Label]
+    ;; A name may be glued (`:::note'); a title, label or sigil needs the
+    ;; spaces, so `:::[x]', `:::"T"' and `:::>' are text (C2-B-119).  Words
+    ;; glued behind a name (`:::note[x]') still open it, as carve-js reads it.
     (,(rx line-start (zero-or-more (in " \t")) (group (>= 3 ?:))
-          (zero-or-more space)
-          (group (zero-or-more (in "a-zA-Z0-9_|")))
+          (or (seq (zero-or-more " ")
+                   (group (one-or-more (in "a-zA-Z0-9_-"))))
+              (seq (zero-or-more " ") line-end)
+              " ")
           (zero-or-more not-newline) line-end)
      (1 'carve-admonition-face)
-     (2 'carve-admonition-face))
+     (2 'carve-admonition-face nil t))
 
     ;; Table.
     ;; The pipes, the header marker `|=' and a cell's alignment, on a table
@@ -1922,7 +1965,9 @@ Without one the line is paragraph text, inside a quote or out of it."
      (1 'carve-markup-face))
     (,(rx line-start (zero-or-more (in " \t"))
           (one-or-more ">" " " (zero-or-more (in " \t")))
-          (group (>= 3 ?:)) (zero-or-more not-newline) line-end)
+          (group (>= 3 ?:))
+          (or (seq (zero-or-more " ") (in "a-zA-Z0-9_-" " ")) line-end)
+          (zero-or-more not-newline) line-end)
      (1 'carve-admonition-face))
 
     ;; Caption: a `^ ' line below a block that takes one.
@@ -2009,6 +2054,15 @@ Without one the line is paragraph text, inside a quote or out of it."
              (not (in " \t\n")))
         limit))
      (1 'carve-markup-face))
+
+    ;; Leaf extension line: ::name[label]{attrs} alone on its line.  Not an
+    ;; interrupter: under paragraph text it is text (C2-B-238, C2-B-239).
+    ((lambda (limit)
+       (carve--fontify-block-opener carve--leaf-extension-re limit))
+     (1 'carve-markup-face)
+     (2 'carve-link-text-face)
+     (3 'carve-markup-face)
+     (4 'carve-attribute-face))
 
     ;; Snippet definition: {$name}: value.  A lazy line of the text above
     ;; stays text, as the other definitions do.
@@ -2421,8 +2475,13 @@ Without one the line is paragraph text, inside a quote or out of it."
     ;; literal text - which is what the character classes here say.  Distinct
     ;; from the `:name:' symbol below by its closing bracket, and from a
     ;; definition-list line by having no space after the colon.
-    (,(rx (group ":" (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-")))
-          (group "[") (group (zero-or-more (not (in "]\n")))) (group "]"))
+    ;; The name does not end in `_' or `-' and no extension opens right
+    ;; behind a colon: `:a-[x]' and `std::vec[0]' are text (C2-I-094, C2-I-129).
+    ((lambda (limit)
+       (carve--fontify-inline-extension
+        ,(rx (group ":" (regexp carve--extension-name-re))
+             (group "[") (group (zero-or-more (not (in "]\n")))) (group "]"))
+        limit))
      (1 'carve-markup-face)
      (2 'carve-markup-face)
      (3 'carve-link-text-face)
