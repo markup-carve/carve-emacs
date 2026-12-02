@@ -379,11 +379,25 @@ Column 0 only, and a marker holding an id defines nothing.")
       (one-or-more " ") (group "}}"))
   "A snippet use `{{ $name }}': space pads only and no option.")
 
+;; Name of an inline extension or a leaf extension line (C2-I-094).
+(defconst carve--extension-name-re
+  (rx (or (seq (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-")) (in "a-zA-Z0-9"))
+          (in "a-zA-Z"))))
+
+(defconst carve--leaf-extension-body-re
+  (rx (group "::" (regexp carve--extension-name-re) "[")
+      (group (zero-or-more not-newline))
+      (group "]")
+      (group (zero-or-more "{" (zero-or-more (not (in "{}\n"))) "}"))
+      (zero-or-more (in " \t")) line-end)
+  "A leaf extension line after its indent and container prefixes.")
+
 (defconst carve--block-line-re
   (rx (or (seq (or (** 1 6 ?=) (** 1 6 ?#)) (one-or-more " ") (not (in " \t\n")))
           (regexp carve--snippet-definition-re)
           (seq (zero-or-more (in " \t"))
                (or (seq (regexp carve--snippet-use-re) (zero-or-more (in " \t")) line-end)
+                   (regexp carve--leaf-extension-body-re)
                    (seq ">" (or " " line-end))
                    (>= 3 ?`)
                    (>= 3 ?:)
@@ -470,7 +484,7 @@ line asks whether it is a lazy line of the text above."
                 (pcase (carve--line-kind)
                   ((or 'blank 'block) nil)
                   ('opener (cond ((memq state '(para list term)) state)
-                                 ((looking-at "[ \t]*::") 'term)))
+                                 ((looking-at "[ \t]*:: ") 'term)))
                   ('comment state)
                   ('marker (cond ((eq state 'para) 'para)
                                  ((looking-at carve--marker-term-re) 'term)
@@ -509,18 +523,9 @@ to `carve--paragraph-state'."
         (set-match-data data)))
     found))
 
-;; Name of an inline extension or a leaf extension line (C2-I-094).
-(defconst carve--extension-name-re
-  (rx (or (seq (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-")) (in "a-zA-Z0-9"))
-          (in "a-zA-Z"))))
-
 (defconst carve--leaf-extension-re
   (rx line-start (opt (regexp carve--quote-prefix-re)) (zero-or-more (in " \t"))
-      (group "::" (regexp carve--extension-name-re) "[")
-      (group (zero-or-more not-newline))
-      (group "]")
-      (group (zero-or-more "{" (zero-or-more (not (in "{}\n"))) "}"))
-      (zero-or-more (in " \t")) line-end)
+      (regexp carve--leaf-extension-body-re))
   "A leaf extension line `::name[label]{attrs}' (C2-B-238).")
 
 (defun carve--fontify-inline-extension (re limit)
@@ -1865,7 +1870,8 @@ Without one the line is paragraph text, inside a quote or out of it."
     ;; spaces, so `:::[x]', `:::"T"' and `:::>' are text (C2-B-119).
     (,(rx line-start (zero-or-more (in " \t")) (group (>= 3 ?:))
           (or (seq (zero-or-more " ")
-                   (group (one-or-more (in "a-zA-Z0-9_-"))))
+                   (group (one-or-more (in "a-zA-Z0-9_-")))
+                   (or (in " \t") line-end))
               (seq (zero-or-more " ") line-end)
               " ")
           (zero-or-more not-newline) line-end)

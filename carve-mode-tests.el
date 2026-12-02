@@ -2495,7 +2495,7 @@ sigil is text (C2-B-119)."
   (should (carve-test--face-includes
            (carve-test--face-at ":::note\nbody\n:::\n" "note")
            'carve-admonition-face))
-  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n"))
+  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n" ":::note[x]\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src ":::")
                  'carve-admonition-face))))
@@ -2525,7 +2525,11 @@ colon unless that colon is escaped (C2-I-094, C2-I-129)."
                                        'carve-attribute-face)))
   (should (carve-test--face-includes
            (carve-test--face-at "> ::embed[]\n" "::embed")
-           'carve-markup-face)))
+           'carve-markup-face))
+  ;; A one-line block: a heading right below it opens.
+  (should (carve-test--face-includes
+           (carve-test--face-at "::embed[x]\n= Heading\n" "Heading")
+           'carve-heading-face)))
 
 (ert-deftest carve-test-leaf-extension-line-refused ()
   "Trailing text, a lazy line under a paragraph, or `:: ' is no leaf
