@@ -1224,16 +1224,13 @@ what this test always said it was."
                  (carve-test--face-at src "figure")
                  'carve-figure-group-face))))
 
-(ert-deftest carve-test-tab-separated-figure-is-a-generic-container ()
-  "The separator is a SPACE run, never a tab.
-Grammar PART 7, MARKER SEPARATORS; corpus 254 renders `:::<TAB>note' as a
-paragraph.  Spelling the rule with `space' - which is `[[:space:]]' in `rx',
-and what the generic rule beside it uses - would give this line the composite
-face."
+(ert-deftest carve-test-tab-separated-figure-is-text ()
+  "The separator is a SPACE run, never a tab: `:::<TAB>figure' opens no div
+(C2-B-119, `div_opener' in line-shapes.json; corpus 254)."
   (let ((src ":::\tfigure\nbody\n:::\n"))
-    (should (carve-test--face-includes
-             (carve-test--face-at src "figure")
-             'carve-admonition-face))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "figure")
+                 'carve-admonition-face))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src "figure")
                  'carve-figure-group-face))))
@@ -2491,3 +2488,52 @@ That is a blank line, a `***' break, a table row or a container closer."
   (should-not (carve-test--face-includes
                (carve-test--face-at "text\n{{ $v }}\n= Heading\n" "Heading")
                'carve-heading-face)))
+
+(ert-deftest carve-test-div-glued-name ()
+  "`:::note' opens the same div as `::: note'; a glued title, label or
+sigil is text (C2-B-119)."
+  (should (carve-test--face-includes
+           (carve-test--face-at ":::note\nbody\n:::\n" "note")
+           'carve-admonition-face))
+  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src ":::")
+                 'carve-admonition-face))))
+
+(ert-deftest carve-test-extension-inline-name-shape ()
+  "A name ending in `-' or `_' is text, and so is a form right behind a
+colon unless that colon is escaped (C2-I-094, C2-I-129)."
+  (dolist (src '("a :a-[x] b\n" "a :a_[x] b\n" "a :_[x] b\n" "std::vec[0]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "[")
+                 'carve-markup-face)))
+  (should (carve-test--face-includes
+           (carve-test--face-at "a :a-b[x] b\n" ":a-b")
+           'carve-markup-face))
+  (should (carve-test--face-includes
+           (carve-test--face-at "a \\::name[x] b\n" "name")
+           'carve-markup-face)))
+
+(ert-deftest carve-test-leaf-extension-line ()
+  "`::name[label]{attrs}' alone on its line is a leaf extension (C2-B-238)."
+  (let ((src "::youtube[dQw4w9WgXcQ]{title=\"T\" width=640}\n"))
+    (should (carve-test--face-includes (carve-test--face-at src "::youtube")
+                                       'carve-markup-face))
+    (should (carve-test--face-includes (carve-test--face-at src "dQw4")
+                                       'carve-link-text-face))
+    (should (carve-test--face-includes (carve-test--face-at src "{title")
+                                       'carve-attribute-face)))
+  (should (carve-test--face-includes
+           (carve-test--face-at "> ::embed[]\n" "::embed")
+           'carve-markup-face)))
+
+(ert-deftest carve-test-leaf-extension-line-refused ()
+  "Trailing text, a lazy line under a paragraph, or `:: ' is no leaf
+line, and its second colon opens no inline extension (C2-B-239)."
+  (dolist (src '("::youtube[x] trailing\n" "text\n::youtube[x]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "youtube")
+                 'carve-markup-face)))
+  (should-not (carve-test--face-includes
+               (carve-test--face-at ":: term[x]\n" "term")
+               'carve-link-text-face)))
