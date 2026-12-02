@@ -1225,8 +1225,8 @@ what this test always said it was."
                  'carve-figure-group-face))))
 
 (ert-deftest carve-test-tab-separated-figure-is-text ()
-  "The separator is a SPACE run, never a tab: `:::<TAB>figure' opens no div
-(C2-B-119, `div_opener' in line-shapes.json; corpus 254)."
+  "A tab after the run is no separator, so `:::<TAB>figure' is text.
+See C2-B-119, `div_opener' in line-shapes.json, and corpus 254."
   (let ((src ":::\tfigure\nbody\n:::\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src "figure")
@@ -2490,8 +2490,8 @@ That is a blank line, a `***' break, a table row or a container closer."
                'carve-heading-face)))
 
 (ert-deftest carve-test-div-glued-name ()
-  "`:::note' opens the same div as `::: note'; a glued title, label or
-sigil is text (C2-B-119)."
+  "A glued name opens a div; a glued title, label or sigil is text.
+`:::note' opens the same div as `::: note' (C2-B-119)."
   (dolist (src '(":::note\nbody\n:::\n" ":::note[x]\n" "> :::note\n"))
     (should (carve-test--face-includes
              (carve-test--face-at src ":::")
@@ -2502,8 +2502,8 @@ sigil is text (C2-B-119)."
                  'carve-admonition-face))))
 
 (ert-deftest carve-test-extension-inline-name-shape ()
-  "A name ending in `-' or `_' is text, and so is a form right behind a
-colon unless that colon is escaped (C2-I-094, C2-I-129)."
+  "An extension name never ends in `-' or `_' and never follows a colon.
+A colon that is escaped does not count (C2-I-094, C2-I-129)."
   (dolist (src '("a :a-[x] b\n" "a :a_[x] b\n" "a :_[x] b\n" "std::vec[0]\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src "[")
@@ -2536,8 +2536,8 @@ colon unless that colon is escaped (C2-I-094, C2-I-129)."
            'carve-heading-face)))
 
 (ert-deftest carve-test-leaf-extension-line-refused ()
-  "Trailing text, a lazy line under a paragraph, or `:: ' is no leaf
-line, and its second colon opens no inline extension (C2-B-239)."
+  "Trailing text, a lazy line or a term mark makes no leaf line.
+The second colon of such a line opens no inline extension (C2-B-239)."
   (dolist (src '("::youtube[x] trailing\n" "text\n::youtube[x]\n"
                  "::youtube[x] trailing]\n"))
     (should-not (carve-test--face-includes
