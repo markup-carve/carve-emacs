@@ -2495,7 +2495,7 @@ sigil is text (C2-B-119)."
   (should (carve-test--face-includes
            (carve-test--face-at ":::note\nbody\n:::\n" "note")
            'carve-admonition-face))
-  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n" ":::note[x]\n"))
+  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n" ":::note[x]\n" "> :::note[x]\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src ":::")
                  'carve-admonition-face))))
@@ -2526,6 +2526,9 @@ colon unless that colon is escaped (C2-I-094, C2-I-129)."
   (should (carve-test--face-includes
            (carve-test--face-at "> ::embed[]\n" "::embed")
            'carve-markup-face))
+  (should (carve-test--face-includes
+           (carve-test--face-at "::embed[a [b] \\] c]\n" "::embed")
+           'carve-markup-face))
   ;; A one-line block: a heading right below it opens.
   (should (carve-test--face-includes
            (carve-test--face-at "::embed[x]\n= Heading\n" "Heading")
@@ -2534,7 +2537,8 @@ colon unless that colon is escaped (C2-I-094, C2-I-129)."
 (ert-deftest carve-test-leaf-extension-line-refused ()
   "Trailing text, a lazy line under a paragraph, or `:: ' is no leaf
 line, and its second colon opens no inline extension (C2-B-239)."
-  (dolist (src '("::youtube[x] trailing\n" "text\n::youtube[x]\n"))
+  (dolist (src '("::youtube[x] trailing\n" "text\n::youtube[x]\n"
+                 "::youtube[x] trailing]\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src "youtube")
                  'carve-markup-face)))

@@ -386,7 +386,10 @@ Column 0 only, and a marker holding an id defines nothing.")
 
 (defconst carve--leaf-extension-body-re
   (rx (group "::" (regexp carve--extension-name-re) "[")
-      (group (zero-or-more not-newline))
+      (group (zero-or-more
+              (or (not (in "[]\\\n"))
+                  (seq "\\" not-newline)
+                  (seq "[" (zero-or-more (or (not (in "[]\\\n")) (seq "\\" not-newline))) "]"))))
       (group "]")
       (group (zero-or-more "{" (zero-or-more (not (in "{}\n"))) "}"))
       (zero-or-more (in " \t")) line-end)
@@ -1963,7 +1966,10 @@ Without one the line is paragraph text, inside a quote or out of it."
     (,(rx line-start (zero-or-more (in " \t"))
           (one-or-more ">" " " (zero-or-more (in " \t")))
           (group (>= 3 ?:))
-          (or (seq (zero-or-more " ") (in "a-zA-Z0-9_-" " ")) line-end)
+          (or (seq (zero-or-more " ") (one-or-more (in "a-zA-Z0-9_-"))
+                   (or (in " \t") line-end))
+              (seq (zero-or-more " ") line-end)
+              " ")
           (zero-or-more not-newline) line-end)
      (1 'carve-admonition-face))
 
