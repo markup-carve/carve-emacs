@@ -1870,11 +1870,11 @@ Without one the line is paragraph text, inside a quote or out of it."
 
     ;; Fenced divs and admonitions: ::: type "Title" [Label]
     ;; A name may be glued (`:::note'); a title, label or sigil needs the
-    ;; spaces, so `:::[x]', `:::"T"' and `:::>' are text (C2-B-119).
+    ;; spaces, so `:::[x]', `:::"T"' and `:::>' are text (C2-B-119).  Words
+    ;; glued behind a name (`:::note[x]') still open it, as carve-js reads it.
     (,(rx line-start (zero-or-more (in " \t")) (group (>= 3 ?:))
           (or (seq (zero-or-more " ")
-                   (group (one-or-more (in "a-zA-Z0-9_-")))
-                   (or (in " \t") line-end))
+                   (group (one-or-more (in "a-zA-Z0-9_-"))))
               (seq (zero-or-more " ") line-end)
               " ")
           (zero-or-more not-newline) line-end)
@@ -1966,10 +1966,7 @@ Without one the line is paragraph text, inside a quote or out of it."
     (,(rx line-start (zero-or-more (in " \t"))
           (one-or-more ">" " " (zero-or-more (in " \t")))
           (group (>= 3 ?:))
-          (or (seq (zero-or-more " ") (one-or-more (in "a-zA-Z0-9_-"))
-                   (or (in " \t") line-end))
-              (seq (zero-or-more " ") line-end)
-              " ")
+          (or (seq (zero-or-more " ") (in "a-zA-Z0-9_-" " ")) line-end)
           (zero-or-more not-newline) line-end)
      (1 'carve-admonition-face))
 

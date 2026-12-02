@@ -2492,10 +2492,11 @@ That is a blank line, a `***' break, a table row or a container closer."
 (ert-deftest carve-test-div-glued-name ()
   "`:::note' opens the same div as `::: note'; a glued title, label or
 sigil is text (C2-B-119)."
-  (should (carve-test--face-includes
-           (carve-test--face-at ":::note\nbody\n:::\n" "note")
-           'carve-admonition-face))
-  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n" ":::note[x]\n" "> :::note[x]\n"))
+  (dolist (src '(":::note\nbody\n:::\n" ":::note[x]\n" "> :::note\n"))
+    (should (carve-test--face-includes
+             (carve-test--face-at src ":::")
+             'carve-admonition-face)))
+  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n"))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src ":::")
                  'carve-admonition-face))))
