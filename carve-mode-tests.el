@@ -220,6 +220,67 @@ breaks are star runs only: `---' and `___' are text (U-044)."
                (carve-test--face-at "---  yaml\na\n---\n" "a\n")
                'carve-frontmatter-face)))
 
+(ert-deftest carve-test-later-metadata-block ()
+  "A typed opener below a blank line or attribute lines opens a block (C2-B-232)."
+  (dolist (above '("Intro.\n\n" "# H\n\n" "- a\n\n" "> q\n\n" "```\nc\n```\n\n"
+                   "{#k .c}\n" "# H\n{.c}\n" "::: d\nx\n:::\n\n"))
+    (dolist (opener '("---yaml" "---toml" "--- json"))
+      (let ((text (concat above opener "\ntitle: *b* %% c\n\n```\n---\n\n*after*\n")))
+        (dolist (part (list opener "title" "*b*" "%% c" "```\n---" "---\n\n*after"))
+          (should (carve-test--face-includes
+                   (with-temp-buffer
+                     (insert text)
+                     (carve-mode)
+                     (font-lock-ensure)
+                     (goto-char (1+ (length above)))
+                     (search-forward part)
+                     (get-text-property (match-beginning 0) 'face))
+                   'carve-frontmatter-face)))
+        (should (carve-test--face-includes (carve-test--face-at text "after")
+                                           'carve-bold-face))))))
+
+(ert-deftest carve-test-later-metadata-opener-that-is-text ()
+  "Without the separation, the format or the top level the opener is text."
+  (dolist (text '("Intro.\n---yaml\na: 1\n---\n"
+                  "Intro.\n{.c}\n---yaml\na: 1\n---\n"
+                  "> q\n{.c}\n---yaml\na: 1\n---\n"
+                  "- a\n---yaml\na: 1\n---\n"
+                  "Intro.\n\n---\na: 1\n---\n"
+                  "Intro.\n\n ---yaml\na: 1\n---\n"
+                  "Intro.\n\n> ---yaml\n> a: 1\n> ---\n"
+                  "- a\n\n  ---yaml\n  a: 1\n  ---\n"
+                  "[^n]: a\n\n  ---yaml\n  a: 1\n  ---\n"
+                  "::: d\n\n---yaml\na: 1\n---\n\n:::\n"
+                  ":::note\n\n---yaml\na: 1\n---\n\n:::\n"
+                  "%%%\n\n---yaml\na: 1\n---\n%%%\n"
+                  "%%%\n\n---yaml\na: 1\n---\n"))
+    (should-not (carve-test--face-includes (carve-test--face-at text "a: 1")
+                                           'carve-frontmatter-face))))
+
+(ert-deftest carve-test-later-metadata-unclosed-runs-to-the-end ()
+  "An unclosed later block claims the rest, also for a later font-lock region."
+  (let ((text "Intro.\n\n---yaml\na: 1\n\n# No heading\n\n%% c\n"))
+    (dolist (search '("# No" "%% c"))
+      (should (carve-test--face-includes (carve-test--face-at text search)
+                                         'carve-frontmatter-face))
+      (should (carve-test--face-includes
+               (carve-test--face-at-in-region text search search)
+               'carve-frontmatter-face)))))
+
+(ert-deftest carve-test-later-metadata-in-a-later-region ()
+  "A closed block is painted whole when font-lock starts inside it."
+  (let ((text "Intro.\n\n---yaml\na: 1\n\nb: *x*\n---\n\n*y*\n"))
+    (should (carve-test--face-includes (carve-test--face-at-in-region text "*x*" "b:")
+                                       'carve-frontmatter-face))
+    (should (carve-test--face-includes (carve-test--face-at-in-region text "y*" "b:")
+                                       'carve-bold-face))))
+
+(ert-deftest carve-test-block-directly-below-metadata ()
+  "The closer ends the block, so the next line can open a heading."
+  (dolist (text '("---\na: 1\n---\n# H\n" "x\n\n---yaml\na: 1\n\nb: 1\n---\n# H\n"))
+    (should (carve-test--face-includes (carve-test--face-at text "H\n")
+                                       'carve-heading-face))))
+
 (ert-deftest carve-test-frontmatter-keeps-its-own-face ()
   "The break rule does not steal the front-matter delimiters."
   (should (carve-test--face-includes
