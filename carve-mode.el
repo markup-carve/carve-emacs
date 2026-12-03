@@ -685,13 +685,13 @@ A bare run closes the innermost div it is long enough for (C2-B-125)."
                       (seq-drop-while (lambda (n) (> n len)) open))))
       (cond
        (rest (push (cons (point) (cdr rest)) carve--open-divs))
-       ((or (not (match-beginning 2)) (eq (char-after (match-end 1)) ?\s))
+       ((or (not (match-beginning 2)) (string-match-p "[ A-Za-z0-9_-]" (string (char-after (match-end 1)))))
         (push (cons (point) (cons len open)) carve--open-divs))))))
 
 (defun carve--pending-attributes-above-p ()
   "Non-nil when attribute lines that bind downwards stand directly above point.
-Directly under the text of a paragraph, an item, a quote, a note or a snippet
-definition such a line is text itself."
+Directly under the text of a paragraph, an item, a quote or a note such a
+line is text itself."
   (save-excursion
     (let (attributes)
       (while (and (zerop (forward-line -1))
@@ -703,7 +703,7 @@ definition such a line is text itself."
                         (looking-at (rx (zero-or-more (in " \t"))
                                         (or (seq (one-or-more ">" (zero-or-more " "))
                                                  (not (in "> \t\n")))
-                                            "[^" "{$")))
+                                            "[^")))
                         (progn (forward-line 1)
                                (carve--paragraph-state t)))))))))
 
@@ -777,10 +777,12 @@ directly above (C2-B-232, C2-B-233)."
            ((looking-at carve--comment-fence-re)
             (let* ((fence (match-string 1))
                    (beg (point))
-                   (closer-re (concat "^[ \t]*" (regexp-quote fence) "[^%\n]*$")))
+                   ;; At least the opener's length and bare (C2-B-109).
+                   (closer-re (concat "^[ \t]*" fence "%*[ \t]*$")))
               (end-of-line)
-              (when (re-search-forward closer-re nil t)
-                (push (cons beg (match-end 0)) carve--verbatim-cache)))))
+              ;; Nothing below an unclosed one opens a block.
+              (when (re-search-forward closer-re nil 'move)
+                  (push (cons beg (match-end 0)) carve--verbatim-cache)))))
           (forward-line 1))
         (setq carve--verbatim-scanned (max pos (min (point) (point-max))))))))
 

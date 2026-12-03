@@ -250,7 +250,10 @@ breaks are star runs only: `---' and `___' are text (U-044)."
                   "Intro.\n\n> ---yaml\n> a: 1\n> ---\n"
                   "- a\n\n  ---yaml\n  a: 1\n  ---\n"
                   "[^n]: a\n\n  ---yaml\n  a: 1\n  ---\n"
-                  "::: d\n\n---yaml\na: 1\n---\n\n:::\n"))
+                  "::: d\n\n---yaml\na: 1\n---\n\n:::\n"
+                  ":::note\n\n---yaml\na: 1\n---\n\n:::\n"
+                  "%%%\n\n---yaml\na: 1\n---\n%%%\n"
+                  "%%%\n\n---yaml\na: 1\n---\n"))
     (should-not (carve-test--face-includes (carve-test--face-at text "a: 1")
                                            'carve-frontmatter-face))))
 
