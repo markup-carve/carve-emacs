@@ -669,7 +669,7 @@ LENGTHS are the colon runs of the divs open below the line at POS.")
     (carve--forget-divs)))
 
 (defun carve--forget-divs ()
-  "Drop the div state of lines the next scan reads again."
+  "Drop the div state from `carve--verbatim-scanned' on."
   (while (and carve--open-divs
               (>= (caar carve--open-divs) carve--verbatim-scanned))
     (pop carve--open-divs)))
