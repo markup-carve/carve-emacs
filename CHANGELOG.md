@@ -18,6 +18,7 @@ Highlighting, preview and import follow Carve 0.2.
 ### Fixes
 
 - `std::vec[0]` and names that end in `-` or `_` are no longer highlighted as inline extensions (#92).
+- A heading directly below the front matter is highlighted, and a code fence in a metadata body no longer colors the text after it (#93).
 
 ### Improvements
 
@@ -26,6 +27,7 @@ Highlighting, preview and import follow Carve 0.2.
 - A caption is highlighted only directly below its block (#81).
 - A `{$name}: value` snippet definition and a `{{ $name }}` snippet use are highlighted, with the new `carve-snippet-face` for the name (#90).
 - Leaf extension lines (`::youtube[ID]{width=640}`) and glued div names (`:::note`) are highlighted (#92).
+- Typed metadata blocks (`---yaml`, `---toml`, `---json`) are highlighted after line 1 (#93).
 
 ## [0.1.11] - 2026-11-12
 

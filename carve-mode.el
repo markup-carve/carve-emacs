@@ -475,11 +475,13 @@ line asks whether it is a lazy line of the text above."
            (steps 0)
            state)
       (while (and (< steps 200) (zerop (forward-line -1))
-                  (save-excursion (funcall inside)))
+                  (save-excursion (funcall inside))
+                  (not (carve--metadata-closer-p)))
         (setq steps (1+ steps)))
       (cond
        ((>= steps 200) (goto-char here))
-       ((not (save-excursion (funcall inside))) (forward-line 1)))
+       ((or (not (save-excursion (funcall inside))) (carve--metadata-closer-p))
+        (forward-line 1)))
       (while (< (point) here)
         (save-excursion
           (funcall inside)
@@ -596,6 +598,39 @@ or at the start of the document it is prose too."
 
 ;;;; Verbatim regions
 
+(defconst carve--attribute-line-re
+  (let* ((ident '(seq (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-"))))
+         (value '(or (seq "\"" (zero-or-more (not (in ?\"))) "\"")
+                     (seq "'" (zero-or-more (not (in ?'))) "'")
+                     (one-or-more (not (in " \t\"'{}")))))
+         ;; The language attribute (markup-carve/carve#1114): a colon, then
+         ;; an optional tag of 1-8 alphanumeric subtags joined by hyphens.
+         ;; It is the ONE item that opens with a colon, and the payload here
+         ;; is validated as a whole, so an item the alternation does not know
+         ;; leaves the entire line unfontified rather than losing one token.
+         (lang-item '(seq ":" (opt (seq (repeat 1 8 (in "a-zA-Z0-9"))
+                                        (zero-or-more
+                                         (seq "-" (repeat 1 8 (in "a-zA-Z0-9"))))))))
+         (item `(or ,lang-item
+                    (seq (in ".#") ,ident)
+                    (seq ,ident (opt "=" ,value)))))
+    (rx-to-string
+     `(seq line-start (zero-or-more space)
+           (group "{" (zero-or-more space) ,item
+                  (zero-or-more (seq (one-or-more space) ,item))
+                  (zero-or-more space) "}")
+           (zero-or-more space) line-end)))
+  "Match a block-attribute line.")
+
+(defconst carve--metadata-opener-re
+  (rx line-start "---" (opt " ") (one-or-more (in "a-zA-Z0-9"))
+      (zero-or-more (in " \t")) line-end)
+  "Match a typed metadata opener such as `---yaml' (C2-B-164).")
+
+(defconst carve--metadata-closer-re
+  (rx line-start "---" (zero-or-more (in " \t")) line-end)
+  "Match the line that closes a metadata block (C2-B-162).")
+
 ;; Fence bodies and `%%%' comment bodies are not Carve.  Several readers need
 ;; to know whether a position sits inside one - imenu, outline, fill and the
 ;; two region extenders - and the answer depends on every fence above it, so
@@ -608,7 +643,11 @@ or at the start of the document it is prose too."
   "Position up to which `carve--verbatim-cache' is complete.")
 
 (defvar-local carve--verbatim-open nil
-  "Opener of the unterminated column-zero fence that ends the scan, or nil.")
+  "Opener of the unterminated column-zero block that ends the scan, or nil.")
+
+(defvar-local carve--open-divs nil
+  "Open column-zero divs as a list of (POS . LENGTHS), last first.
+LENGTHS are the colon runs of the divs open below the line at POS.")
 
 (defun carve--verbatim-invalidate (beg _end _len)
   "Drop the cached verbatim regions at or after BEG."
@@ -626,13 +665,81 @@ or at the start of the document it is prose too."
                    (save-excursion (goto-char (cdar carve--verbatim-cache))
                                    (forward-line 1)
                                    (point))
-                 (point-min))))))
+                 (point-min))))
+    (carve--forget-divs)))
+
+(defun carve--forget-divs ()
+  "Drop the div state of lines the next scan reads again."
+  (while (and carve--open-divs
+              (>= (caar carve--open-divs) carve--verbatim-scanned))
+    (pop carve--open-divs)))
+
+(defun carve--scan-div ()
+  "Record the `:::' line at point in `carve--open-divs'.
+A bare run closes the innermost div it is long enough for (C2-B-125)."
+  (when (looking-at (rx (group (>= 3 ?:)) (zero-or-more (in " \t"))
+                        (opt (group (not (in " \t\n"))))))
+    (let* ((len (length (match-string 1)))
+           (open (cdar carve--open-divs))
+           (rest (and (not (match-beginning 2))
+                      (seq-drop-while (lambda (n) (> n len)) open))))
+      (cond
+       (rest (push (cons (point) (cdr rest)) carve--open-divs))
+       ((or (not (match-beginning 2)) (eq (char-after (match-end 1)) ?\s))
+        (push (cons (point) (cons len open)) carve--open-divs))))))
+
+(defun carve--pending-attributes-above-p ()
+  "Non-nil when attribute lines that bind downwards stand directly above point.
+Directly under the text of a paragraph, an item, a quote, a note or a snippet
+definition such a line is text itself."
+  (save-excursion
+    (let (attributes)
+      (while (and (zerop (forward-line -1))
+                  (looking-at carve--attribute-line-re))
+        (setq attributes t))
+      (and attributes
+           (or (looking-at carve--attribute-line-re)
+               (not (or (eq (carve--line-kind) 'indented)
+                        (looking-at (rx (zero-or-more (in " \t"))
+                                        (or (seq (one-or-more ">" (zero-or-more " "))
+                                                 (not (in "> \t\n")))
+                                            "[^" "{$")))
+                        (progn (forward-line 1)
+                               (carve--paragraph-state t)))))))))
+
+(defun carve--metadata-opens-p ()
+  "Non-nil when the line at point opens a metadata block.
+On line 1 the format token is optional.  Below it the token is required, no
+div may be open, and a blank line or pending attribute lines must stand
+directly above (C2-B-232, C2-B-233)."
+  (or (and (bobp) (looking-at carve--metadata-closer-re))
+      (and (looking-at carve--metadata-opener-re)
+           (or (bobp)
+               (and (null (cdar carve--open-divs))
+                    (or (save-excursion (forward-line -1)
+                                        (looking-at carve--blank-line-re))
+                        (carve--pending-attributes-above-p)))))))
+
+(defun carve--metadata-end ()
+  "End of the metadata block the line at point opens, or nil."
+  (when (and (eq (char-after) ?-) (looking-at "---"))
+    (carve--verbatim-scan (1+ (point)))
+    (cdr (assq (point) carve--verbatim-cache))))
+
+(defun carve--metadata-closer-p ()
+  "Non-nil when the line at point closes a metadata block."
+  (when (and (eq (char-after) ?-)
+             (save-match-data (looking-at carve--metadata-closer-re)))
+    (carve--verbatim-scan (1+ (point)))
+    (let ((region (rassq (line-end-position) carve--verbatim-cache)))
+      (and region (eq (char-after (car region)) ?-)))))
 
 (defun carve--verbatim-scan (pos)
   "Make `carve--verbatim-cache' complete up to POS."
   (unless carve--verbatim-scanned
     (setq carve--verbatim-scanned (point-min)
           carve--verbatim-cache nil
+          carve--open-divs nil
           carve--verbatim-open nil))
   (when (< carve--verbatim-scanned pos)
     (save-excursion
@@ -640,7 +747,19 @@ or at the start of the document it is prose too."
         (goto-char carve--verbatim-scanned)
         (beginning-of-line)
         (while (and (< (point) pos) (not (eobp)))
+          ;; The paragraph walk below asks for the lines read so far.
+          (setq carve--verbatim-scanned (point))
           (cond
+           ((carve--metadata-opens-p)
+            (let ((beg (point)))
+              (forward-line 1)
+              ;; Without a closer the block runs to the end of the buffer.
+              (if (re-search-forward carve--metadata-closer-re nil t)
+                  (push (cons beg (point)) carve--verbatim-cache)
+                (push (cons beg (point-max)) carve--verbatim-cache)
+                (setq carve--verbatim-open beg)
+                (goto-char (point-max)))))
+           ((looking-at ":::") (carve--scan-div))
            ((looking-at carve--verbatim-fence-re)
             (let* ((fence (match-string 1))
                    (beg (point))
@@ -759,6 +878,14 @@ Returns a cons of the closer\='s bounds."
               (throw 'found (cons beg end)))))
         nil))))
 
+(defun carve--search-outside-metadata (re limit)
+  "Search for RE before LIMIT, skipping metadata blocks font-lock has painted."
+  (let (found)
+    (while (and (setq found (re-search-forward re limit t))
+                (eq (get-text-property (match-beginning 1) 'face)
+                    'carve-frontmatter-face)))
+    found))
+
 (defun carve--fontify-fenced-blocks (limit)
   "Search for a fenced code, raw, or math block between point and LIMIT.
 Set match groups so font-lock can color the opener, body, and closer.
@@ -775,11 +902,7 @@ the same over-approximation the thematic-break rule makes: a per-line
 matcher cannot tell a container's indent from a stray one, and painting
 an indented fence at the top level is the cheaper error."
   (catch 'done
-    (while (re-search-forward
-            (rx line-start (zero-or-more (in " \t"))
-                (group (>= 3 ?`))
-                (zero-or-more not-newline) line-end)
-            limit t)
+    (while (carve--search-outside-metadata carve--verbatim-fence-re limit)
       (let* ((fence (match-string 1))
              (char (aref fence 0))
              (len (length fence))
@@ -1027,11 +1150,7 @@ THE CLOSER IS AN EXACT LENGTH MATCH, not the code fence\'s at-least-as-long
 \(section 28\) - so a run with no closer is left to the line rule rather
 than swallowing the rest of the buffer."
   (catch 'done
-    (while (re-search-forward
-            (rx line-start (zero-or-more (in " \t"))
-                (group "%%" (one-or-more "%"))
-                (zero-or-more not-newline) line-end)
-            limit t)
+    (while (carve--search-outside-metadata carve--comment-fence-re limit)
       (let* ((fence (match-string 1))
              (opener-beg (match-beginning 1))
              (closer-re (concat "^[ \t]*" (regexp-quote fence) "[^%\n]*$")))
@@ -1712,6 +1831,11 @@ Without one the line is paragraph text, inside a quote or out of it."
 
 (defconst carve-font-lock-keywords
   `(
+    ;; Frontmatter and later metadata blocks: ---, ---toml, ---json ... ---
+    ;; First, so that no later rule claims a part of the opaque body.
+    (carve--fontify-metadata
+     (0 'carve-frontmatter-face keep))
+
     ;; Code block, raw block, math block.
     ;; The fences, kept early so their bodies are not re-fontified by inline
     ;; rules.  Group 4 is the
@@ -1736,10 +1860,6 @@ Without one the line is paragraph text, inside a quote or out of it."
     (carve--fontify-comment-blocks
      (1 'font-lock-comment-face keep))
 
-    ;; Frontmatter at document start: ---, ---toml, ---json ... ---
-    (carve--fontify-frontmatter
-     (0 'carve-frontmatter-face keep))
-
     ;; Headings.
     ((lambda (limit) (carve--fontify-block-opener carve--heading-re limit))
      (1 'carve-markup-face)
@@ -1758,30 +1878,8 @@ Without one the line is paragraph text, inside a quote or out of it."
     ;; key, and an identifier never starts with a digit.  Without that, any
     ;; braced span alone on a line -- a forced `{/a/b/}`, say -- was swallowed
     ;; here as an attribute block.
-    (,(let* ((ident '(seq (in "a-zA-Z_") (zero-or-more (in "a-zA-Z0-9_-"))))
-             (value '(or (seq "\"" (zero-or-more (not (in ?\"))) "\"")
-                         (seq "'" (zero-or-more (not (in ?'))) "'")
-                         (one-or-more (not (in " \t\"'{}")))))
-             ;; The language attribute (markup-carve/carve#1114): a colon, then
-             ;; an optional tag of 1-8 alphanumeric subtags joined by hyphens.
-             ;; It is the ONE item that opens with a colon, and the payload here
-             ;; is validated as a whole, so an item the alternation does not know
-             ;; leaves the entire line unfontified rather than losing one token.
-             (lang-item '(seq ":" (opt (seq (repeat 1 8 (in "a-zA-Z0-9"))
-                                            (zero-or-more
-                                             (seq "-" (repeat 1 8 (in "a-zA-Z0-9"))))))))
-             (item `(or ,lang-item
-                        (seq (in ".#") ,ident)
-                        (seq ,ident (opt "=" ,value)))))
-        `(lambda (limit)
-           (carve--fontify-block-opener
-            ,(rx-to-string
-              `(seq line-start (zero-or-more space)
-                    (group "{" (zero-or-more space) ,item
-                           (zero-or-more (seq (one-or-more space) ,item))
-                           (zero-or-more space) "}")
-                    (zero-or-more space) line-end))
-            limit)))
+    ((lambda (limit)
+       (carve--fontify-block-opener carve--attribute-line-re limit))
      (1 'carve-attribute-face))
 
     ;; Composite figure: a BARE `::: figure' opener (PART 9 §4c,
@@ -2580,30 +2678,18 @@ Without one the line is paragraph text, inside a quote or out of it."
 ;; seed the very rows they deny - `paragraph' read as implemented, citing the
 ;; line that says it is not.
 
-(defun carve--frontmatter-end ()
-  "End of the frontmatter block the buffer opens with, or nil.
-The opener is `---', one optional space and an optional format token;
-`---  yaml' is text.  Without a closer the block runs to the end of the
-buffer (carve#5016)."
-  (save-excursion
-    (save-match-data
-      (goto-char (point-min))
-      (when (looking-at (rx "---" (opt (opt " ") (one-or-more (in "a-zA-Z0-9")))
-                            (zero-or-more (in " \t")) line-end))
-        (forward-line 1)
-        (if (re-search-forward (rx line-start "---" (zero-or-more (in " \t")) line-end)
-                               nil t)
-            (point)
-          (point-max))))))
-
-(defun carve--fontify-frontmatter (limit)
-  "Fontify a leading frontmatter block between point and LIMIT.
-Only matches when the block starts on the first line of the buffer."
-  (let ((end (and (bobp) (carve--frontmatter-end))))
-    (when end
-      (goto-char (min end limit))
-      (set-match-data (list (point-min) (point)))
-      t)))
+(defun carve--fontify-metadata (limit)
+  "Fontify the next metadata block between point and LIMIT."
+  (let (found)
+    (while (and (not found)
+                (re-search-forward (rx line-start "---") limit t))
+      (let* ((beg (line-beginning-position))
+             (end (save-excursion (goto-char beg) (carve--metadata-end))))
+        (when end
+          (goto-char (min end limit))
+          (set-match-data (list beg (point)))
+          (setq found t))))
+    found))
 
 ;;;; Syntax propertizing
 
@@ -2781,7 +2867,8 @@ fence-shaped line ends it because a fence opens a block wherever it stands."
     (while (and (< (point) limit)
                 (not (looking-at carve--blank-line-re))
                 (not (looking-at carve--verbatim-fence-re))
-                (not (looking-at carve--comment-fence-re)))
+                (not (looking-at carve--comment-fence-re))
+                (not (carve--metadata-end)))
       (forward-line 1))
     (min (point) limit)))
 
@@ -2817,9 +2904,9 @@ to the end of its paragraph."
     (beginning-of-line)
     (while (< (point) end)
       (cond
-       ;; A frontmatter body is metadata, not Carve: no `%%' comment in it.
-       ((and (bobp) (carve--frontmatter-end))
-        (let ((fm (min end (carve--frontmatter-end))))
+       ;; A metadata body is not Carve: no `%%' comment in it.
+       ((carve--metadata-end)
+        (let ((fm (min end (carve--metadata-end))))
           (carve--inert-percent (point) fm)
           (goto-char fm)
           (forward-line 1)))
@@ -2921,16 +3008,16 @@ every one of them its opener and its closer."
     ;; one is handed no opener and paints the body as ordinary markup.  That is
     ;; the shape a whole-buffer test cannot see, because there the region IS
     ;; the buffer and the bug never fires (markup-carve/emacs-carve#27).
-    ;; Frontmatter is matched from its first line, and an unclosed one runs to
-    ;; the end of the buffer.
-    (let ((fm (carve--frontmatter-end)))
-      (when (and fm (< font-lock-beg fm))
-        (when (> font-lock-beg (point-min))
-          (setq font-lock-beg (point-min)
-                changed t))
-        (when (< font-lock-end fm)
-          (setq font-lock-end fm
-                changed t))))
+    ;; A metadata block is matched from its first line to its closer.
+    (dolist (pos (list font-lock-beg (max font-lock-beg (1- font-lock-end))))
+      (let ((block (carve--verbatim-region-at pos)))
+        (when (and block (eq (char-after (car block)) ?-))
+          (when (> font-lock-beg (car block))
+            (setq font-lock-beg (car block)
+                  changed t))
+          (when (< font-lock-end (cdr block))
+            (setq font-lock-end (cdr block)
+                  changed t)))))
     (let ((open (carve--unterminated-fence-start font-lock-end)))
       (when open
         (when (> font-lock-beg open)
@@ -2950,10 +3037,8 @@ re-propertized on demand, so END needs no widening."
   (let ((new (save-excursion
                (goto-char start)
                (beginning-of-line)
-               (let ((region (carve--verbatim-region-at (point)))
-                     (fm (carve--frontmatter-end)))
+               (let ((region (carve--verbatim-region-at (point))))
                  (cond
-                  ((and fm (< (point) fm)) (point-min))
                   (region (car region))
                   (t
                    (while (and (not (bobp))
