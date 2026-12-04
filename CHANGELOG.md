@@ -8,7 +8,7 @@ Releases before 0.1.5 are described on the
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-11-27
+## [0.2.0] - 2026-12-04
 Highlighting, preview and import follow Carve 0.2.
 
 ### Breaking

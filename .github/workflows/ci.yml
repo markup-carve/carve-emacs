@@ -76,14 +76,11 @@ jobs:
             -f ert-run-tests-batch-and-exit
 
   engine-cli:
-    # The preview and import commands against a real Carve 0.2 CLI. 0.2 is
-    # not released, so the CLI is built from carve-js `main` at a pinned
-    # commit; CARVE_REQUIRE_CLI turns the tests' skip into a failure.
+    # The preview and import commands use the published Carve 0.2 CLI.
+    # CARVE_REQUIRE_CLI turns the tests' skip into a failure.
     name: ERT against the Carve 0.2 CLI
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CARVE_JS_REV: c09f4250a541ad80d8aff0028860c839b2504006
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -92,17 +89,11 @@ jobs:
       - uses: purcell/setup-emacs@v8.0
         with:
           version: '30.1'
-      - name: Build the carve CLI from carve-js main
+      - name: Install the published Carve CLI
         run: |
-          git init --quiet "$RUNNER_TEMP/carve-js"
-          cd "$RUNNER_TEMP/carve-js"
-          git fetch --quiet --depth 1 https://github.com/markup-carve/carve-js "$CARVE_JS_REV"
-          git checkout --quiet FETCH_HEAD
-          npm ci --ignore-scripts
-          npm run build
-          mkdir -p "$RUNNER_TEMP/bin"
-          ln -s "$PWD/dist/cli.js" "$RUNNER_TEMP/bin/carve"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          npm install --global --prefix "$RUNNER_TEMP/carve-cli" \
+            @markup-carve/carve@0.2.0
+          echo "$RUNNER_TEMP/carve-cli/bin" >> "$GITHUB_PATH"
       - name: Run the CLI tests
         env:
           CARVE_REQUIRE_CLI: '1'
