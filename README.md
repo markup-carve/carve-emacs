@@ -1,6 +1,6 @@
 # carve-mode
 
-An Emacs major mode for Carve `.crv` files. Package version 0.1.11 requires Emacs 27.1 or later. The `main` branch follows Carve 0.2. See the [Carve documentation](https://markup-carve.github.io/carve/) for the markup language.
+An Emacs major mode for Carve `.crv` files. Version 0.2.0 requires Emacs 27.1 or later. The `main` branch follows Carve 0.2. See the [Carve documentation](https://markup-carve.github.io/carve/) for the markup language.
 
 ## Features
 
