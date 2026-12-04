@@ -220,6 +220,67 @@ breaks are star runs only: `---' and `___' are text (U-044)."
                (carve-test--face-at "---  yaml\na\n---\n" "a\n")
                'carve-frontmatter-face)))
 
+(ert-deftest carve-test-later-metadata-block ()
+  "A typed opener below a blank line or attribute lines opens a block (C2-B-232)."
+  (dolist (above '("Intro.\n\n" "# H\n\n" "- a\n\n" "> q\n\n" "```\nc\n```\n\n"
+                   "{#k .c}\n" "# H\n{.c}\n" "::: d\nx\n:::\n\n"))
+    (dolist (opener '("---yaml" "---toml" "--- json"))
+      (let ((text (concat above opener "\ntitle: *b* %% c\n\n```\n---\n\n*after*\n")))
+        (dolist (part (list opener "title" "*b*" "%% c" "```\n---" "---\n\n*after"))
+          (should (carve-test--face-includes
+                   (with-temp-buffer
+                     (insert text)
+                     (carve-mode)
+                     (font-lock-ensure)
+                     (goto-char (1+ (length above)))
+                     (search-forward part)
+                     (get-text-property (match-beginning 0) 'face))
+                   'carve-frontmatter-face)))
+        (should (carve-test--face-includes (carve-test--face-at text "after")
+                                           'carve-bold-face))))))
+
+(ert-deftest carve-test-later-metadata-opener-that-is-text ()
+  "Without the separation, the format or the top level the opener is text."
+  (dolist (text '("Intro.\n---yaml\na: 1\n---\n"
+                  "Intro.\n{.c}\n---yaml\na: 1\n---\n"
+                  "> q\n{.c}\n---yaml\na: 1\n---\n"
+                  "- a\n---yaml\na: 1\n---\n"
+                  "Intro.\n\n---\na: 1\n---\n"
+                  "Intro.\n\n ---yaml\na: 1\n---\n"
+                  "Intro.\n\n> ---yaml\n> a: 1\n> ---\n"
+                  "- a\n\n  ---yaml\n  a: 1\n  ---\n"
+                  "[^n]: a\n\n  ---yaml\n  a: 1\n  ---\n"
+                  "::: d\n\n---yaml\na: 1\n---\n\n:::\n"
+                  ":::note\n\n---yaml\na: 1\n---\n\n:::\n"
+                  "%%%\n\n---yaml\na: 1\n---\n%%%\n"
+                  "%%%\n\n---yaml\na: 1\n---\n"))
+    (should-not (carve-test--face-includes (carve-test--face-at text "a: 1")
+                                           'carve-frontmatter-face))))
+
+(ert-deftest carve-test-later-metadata-unclosed-runs-to-the-end ()
+  "An unclosed later block claims the rest, also for a later font-lock region."
+  (let ((text "Intro.\n\n---yaml\na: 1\n\n# No heading\n\n%% c\n"))
+    (dolist (search '("# No" "%% c"))
+      (should (carve-test--face-includes (carve-test--face-at text search)
+                                         'carve-frontmatter-face))
+      (should (carve-test--face-includes
+               (carve-test--face-at-in-region text search search)
+               'carve-frontmatter-face)))))
+
+(ert-deftest carve-test-later-metadata-in-a-later-region ()
+  "A closed block is painted whole when font-lock starts inside it."
+  (let ((text "Intro.\n\n---yaml\na: 1\n\nb: *x*\n---\n\n*y*\n"))
+    (should (carve-test--face-includes (carve-test--face-at-in-region text "*x*" "b:")
+                                       'carve-frontmatter-face))
+    (should (carve-test--face-includes (carve-test--face-at-in-region text "y*" "b:")
+                                       'carve-bold-face))))
+
+(ert-deftest carve-test-block-directly-below-metadata ()
+  "The closer ends the block, so the next line can open a heading."
+  (dolist (text '("---\na: 1\n---\n# H\n" "x\n\n---yaml\na: 1\n\nb: 1\n---\n# H\n"))
+    (should (carve-test--face-includes (carve-test--face-at text "H\n")
+                                       'carve-heading-face))))
+
 (ert-deftest carve-test-frontmatter-keeps-its-own-face ()
   "The break rule does not steal the front-matter delimiters."
   (should (carve-test--face-includes
@@ -1224,16 +1285,13 @@ what this test always said it was."
                  (carve-test--face-at src "figure")
                  'carve-figure-group-face))))
 
-(ert-deftest carve-test-tab-separated-figure-is-a-generic-container ()
-  "The separator is a SPACE run, never a tab.
-Grammar PART 7, MARKER SEPARATORS; corpus 254 renders `:::<TAB>note' as a
-paragraph.  Spelling the rule with `space' - which is `[[:space:]]' in `rx',
-and what the generic rule beside it uses - would give this line the composite
-face."
+(ert-deftest carve-test-tab-separated-figure-is-text ()
+  "A tab after the run is no separator, so `:::<TAB>figure' is text.
+See C2-B-119, `div_opener' in line-shapes.json, and corpus 254."
   (let ((src ":::\tfigure\nbody\n:::\n"))
-    (should (carve-test--face-includes
-             (carve-test--face-at src "figure")
-             'carve-admonition-face))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "figure")
+                 'carve-admonition-face))
     (should-not (carve-test--face-includes
                  (carve-test--face-at src "figure")
                  'carve-figure-group-face))))
@@ -2491,3 +2549,61 @@ That is a blank line, a `***' break, a table row or a container closer."
   (should-not (carve-test--face-includes
                (carve-test--face-at "text\n{{ $v }}\n= Heading\n" "Heading")
                'carve-heading-face)))
+
+(ert-deftest carve-test-div-glued-name ()
+  "A glued name opens a div; a glued title, label or sigil is text.
+`:::note' opens the same div as `::: note' (C2-B-119)."
+  (dolist (src '(":::note\nbody\n:::\n" ":::note[x]\n" "> :::note\n"))
+    (should (carve-test--face-includes
+             (carve-test--face-at src ":::")
+             'carve-admonition-face)))
+  (dolist (src '(":::[x]\n" ":::\"T\"\n" ":::>\n" "> :::[x]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src ":::")
+                 'carve-admonition-face))))
+
+(ert-deftest carve-test-extension-inline-name-shape ()
+  "An extension name never ends in `-' or `_' and never follows a colon.
+A colon that is escaped does not count (C2-I-094, C2-I-129)."
+  (dolist (src '("a :a-[x] b\n" "a :a_[x] b\n" "a :_[x] b\n" "std::vec[0]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "[")
+                 'carve-markup-face)))
+  (should (carve-test--face-includes
+           (carve-test--face-at "a :a-b[x] b\n" ":a-b")
+           'carve-markup-face))
+  (should (carve-test--face-includes
+           (carve-test--face-at "a \\::name[x] b\n" "name")
+           'carve-markup-face)))
+
+(ert-deftest carve-test-leaf-extension-line ()
+  "`::name[label]{attrs}' alone on its line is a leaf extension (C2-B-238)."
+  (let ((src "::youtube[dQw4w9WgXcQ]{title=\"T\" width=640}\n"))
+    (should (carve-test--face-includes (carve-test--face-at src "::youtube")
+                                       'carve-markup-face))
+    (should (carve-test--face-includes (carve-test--face-at src "dQw4")
+                                       'carve-link-text-face))
+    (should (carve-test--face-includes (carve-test--face-at src "{title")
+                                       'carve-attribute-face)))
+  (should (carve-test--face-includes
+           (carve-test--face-at "> ::embed[]\n" "::embed")
+           'carve-markup-face))
+  (should (carve-test--face-includes
+           (carve-test--face-at "::embed[a [b] \\] c]\n" "::embed")
+           'carve-markup-face))
+  ;; A one-line block: a heading right below it opens.
+  (should (carve-test--face-includes
+           (carve-test--face-at "::embed[x]\n= Heading\n" "Heading")
+           'carve-heading-face)))
+
+(ert-deftest carve-test-leaf-extension-line-refused ()
+  "Trailing text, a lazy line or a term mark makes no leaf line.
+The second colon of such a line opens no inline extension (C2-B-239)."
+  (dolist (src '("::youtube[x] trailing\n" "text\n::youtube[x]\n"
+                 "::youtube[x] trailing]\n"))
+    (should-not (carve-test--face-includes
+                 (carve-test--face-at src "youtube")
+                 'carve-markup-face)))
+  (should-not (carve-test--face-includes
+               (carve-test--face-at ":: term[x]\n" "term")
+               'carve-link-text-face)))

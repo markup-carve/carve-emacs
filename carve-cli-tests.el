@@ -14,14 +14,21 @@
 
 (defun carve-cli-tests--skip-unless-cli ()
   "Skip the current test unless a Carve 0.2 CLI is available."
-  (let ((version (and (carve--available-p)
-                      (car (process-lines carve-command "--version")))))
+  (let ((supported
+         (and (carve--available-p)
+              (with-temp-buffer
+                (insert "# Probe\n")
+                (let ((status (call-process-region
+                               (point-min) (point-max) carve-command t '(t nil) nil
+                               "import" "--from" "markdown" "-")))
+                  (and (eq status 0)
+                       (equal (buffer-string) "= Probe\n")))))))
     (cond
-     ((and version (string-prefix-p "0.2" version)) t)
+     (supported t)
      ((getenv "CARVE_REQUIRE_CLI")
-      (ert-fail (format "CARVE_REQUIRE_CLI is set but `%s --version' gave %S"
-                        carve-command version)))
-     (t (ert-skip "No Carve 0.2 CLI on exec-path")))))
+      (ert-fail (format "CARVE_REQUIRE_CLI is set but `%s import --from markdown' did not convert Markdown"
+                        carve-command)))
+     (t (ert-skip "No CLI with Carve 0.2 import support on exec-path")))))
 
 (ert-deftest carve-cli-test-preview-renders-with-the-0.2-engine ()
   "`carve-preview-buffer' renders through the CLI's default `render' command."
