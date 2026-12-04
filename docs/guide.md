@@ -211,8 +211,7 @@ actions on a `.crv` buffer:
 | **Export as HTML** | `notes.html` next to `notes.crv` |
 | **Export as PDF** | `notes.pdf` next to `notes.crv` |
 
-With the carve-lsp `main` server for Carve 0.2, **Export as Markdown** fails
-with "writer not available yet" until carve-js registers a Markdown writer.
+Carve-lsp 0.2 writes Markdown through the Carve 0.2 writer registry.
 
 Pick one with `M-x eglot-code-actions` (eglot) or `M-x lsp-execute-code-action`
 (lsp-mode). The Markdown and HTML actions are offered only to a client that can
@@ -262,18 +261,14 @@ source change; these are the ones the highlighting shows:
 - `carve-import-file` runs `carve import --from FORMAT FILE`; 0.1's
   `carve migrate` is gone.
 
-The preview and import commands need a Carve 0.2 `carve` CLI. Until 0.2 is
-released, build it from the carve-js `main` branch:
+The preview and import commands need a Carve 0.2 `carve` CLI:
 
 ```sh
-git clone https://github.com/markup-carve/carve-js
-cd carve-js && npm ci && npm run build
-ln -s "$PWD/dist/cli.js" ~/.local/bin/carve
+npm i -g @markup-carve/carve@^0.2
 ```
 
-The language server for 0.2 is the carve-lsp `main` branch. Its *Export as
-Markdown* action fails with "writer not available yet" until carve-js
-registers a Markdown writer.
+The language server for 0.2 is carve-lsp 0.2
+(`npm i -g @markup-carve/carve-lsp@^0.2`).
 
 ## Known limitations
 

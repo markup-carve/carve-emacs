@@ -153,8 +153,13 @@ jobs:
       - name: Push the tag
         run: |
           VER="${{ inputs.version }}"
-          # Re-checked under the approval: main can move while a run waits for a
-          # reviewer, and the gates measured the commit that was current then.
+          # The gates measured the dispatch commit. Do not tag it if main moved
+          # while this job waited for approval.
+          CURRENT_MAIN="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [ "$CURRENT_MAIN" != "$GITHUB_SHA" ]; then
+            echo "::error::main moved after the release gates ran. Re-run the release."
+            exit 1
+          fi
           for f in carve-mode.el carve-lsp.el; do
             GOT="$(sed -n 's/^;; Version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$f" | head -n1)"
             if [ "$GOT" != "$VER" ]; then
